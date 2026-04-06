@@ -1,0 +1,11 @@
+{
+  "button_text": "Size Guide",
+  "loading": "Loading size chart...",
+  "no_chart": "No size chart available for this product.",
+  "error": "Error loading size chart.",
+  "ratings": {
+    "stars": {
+      "label": "Rating"
+    }
+  }
+}

@@ -1,0 +1,173 @@
+{{ 'size-chart.css' | asset_url | stylesheet_tag }}
+
+<div id="wisenetic-size-chart-root" 
+     data-shop="{{ shop.permanent_domain }}" 
+     data-product-id="gid://shopify/Product/{{ product.id }}"
+     data-collection-ids="[{% for collection in product.collections %}'gid://shopify/Collection/{{ collection.id }}'{% unless forloop.last %},{% endunless %}{% endfor %}]">
+  <button type="button" id="wisenetic-size-chart-trigger" class="button" style="display:none;">
+    {{ block.settings.button_text }}
+  </button>
+</div>
+
+<div id="wisenetic-size-chart-modal" class="wisenetic-modal" style="display:none;">
+  <div class="wisenetic-modal-content">
+    <span class="wisenetic-close">&times;</span>
+    <div id="wisenetic-chart-content">
+      <p>Loading size chart...</p>
+    </div>
+  </div>
+</div>
+
+<script>
+  document.addEventListener('DOMContentLoaded', async function() {
+    console.log('Size Chart Extension Loaded');
+    const root = document.getElementById('wisenetic-size-chart-root');
+    const trigger = document.getElementById('wisenetic-size-chart-trigger');
+    const modal = document.getElementById('wisenetic-size-chart-modal');
+    const closeBtn = document.querySelector('.wisenetic-close');
+    const content = document.getElementById('wisenetic-chart-content');
+
+    if (!trigger || !modal) return;
+
+    let chartData = null;
+
+    // Check for size chart on load
+    const shop = root.dataset.shop;
+    const productId = root.dataset.productId;
+    const collectionIds = root.dataset.collectionIds;
+
+    console.log('Checking for chart for product:', productId);
+    const fetchUrl = `/apps/wisenetic-size-chart?shop=${shop}&product_id=${productId}&collection_ids=${encodeURIComponent(collectionIds)}`;
+    console.log('Fetch URL:', fetchUrl);
+
+    try {
+      const response = await fetch(fetchUrl);
+      console.log('Size Chart Response status:', response.status);
+      
+      if (!response.ok) {
+        const text = await response.text();
+        console.error('Size Chart Fetch failed with status', response.status, text.substring(0, 500));
+        return;
+      }
+
+      const data = await response.json();
+      console.log('Size Chart Received data:', data);
+
+      if (!data.chart) {
+        console.log('Size Chart not found for this product/collection');
+        return;
+      }
+
+      // For table charts: data.chart.data must exist. For image charts: data.chart.image must exist.
+      const hasContent = (data.chart.type === 'image' && data.chart.image) || data.chart.data;
+      if (!hasContent) {
+        console.log('Size Chart has no displayable content');
+        return;
+      }
+
+      chartData = data.chart;
+      const displayType = data.settings ? data.settings.display_type : 'popup';
+      const buttonPosition = data.settings ? data.settings.button_position : 'above_cart';
+      
+      // Update button text
+      if (data.settings && data.settings.button_text) {
+        trigger.textContent = data.settings.button_text;
+      }
+
+      // Handle Position
+      if (buttonPosition !== 'custom') {
+        const cartForm = document.querySelector('form[action^="/cart/add"]') || 
+                         document.querySelector('.product-form') || 
+                         document.querySelector('#product-form');
+        if (cartForm) {
+          if (buttonPosition === 'above_cart') {
+            cartForm.parentNode.insertBefore(root, cartForm);
+          } else if (buttonPosition === 'below_cart') {
+            cartForm.parentNode.insertBefore(root, cartForm.nextSibling);
+          }
+        }
+      }
+
+      // Handle Display Type
+      if (displayType === 'inline') {
+        const tableHtml = renderChartContent(chartData);
+        root.innerHTML = '<div class="wisenetic-inline-container">' + tableHtml + '</div>';
+        console.log('Size Chart rendered inline');
+      } else if (displayType === 'tab') {
+        trigger.classList.add('wisenetic-tab-trigger');
+        trigger.style.display = 'inline-block';
+        console.log('Size Chart shown as tab');
+      } else {
+        // Default: popup
+        trigger.style.display = 'inline-block';
+        console.log('Size Chart shown as popup button');
+      }
+
+    } catch (error) {
+      console.error('Size Chart Error checking for size chart:', error);
+    }
+
+    function renderChartContent(chart) {
+      if (chart.type === 'image' && chart.image) {
+        return '<img src="' + chart.image + '" alt="' + chart.name + '" style="max-width: 100%; height: auto; border-radius: 8px;">';
+      }
+      
+      if (!chart.data) return '<p>No data available.</p>';
+      
+      const tableData = JSON.parse(chart.data);
+      let html = '<h3>' + chart.name + '</h3>';
+      html += '<table class="wisenetic-table"><thead><tr>';
+      
+      tableData[0].forEach(col => {
+        html += '<th>' + col + '</th>';
+      });
+      html += '</tr></thead><tbody>';
+      
+      for (let i = 1; i < tableData.length; i++) {
+        html += '<tr>';
+        tableData[i].forEach(cell => {
+          html += '<td>' + cell + '</td>';
+        });
+        html += '</tr>';
+      }
+      html += '</tbody></table>';
+      return html;
+    }
+
+    trigger.addEventListener('click', function() {
+      modal.style.display = 'block';
+      if (chartData) {
+        content.innerHTML = renderChartContent(chartData);
+      } else {
+        content.innerHTML = '<p>No size chart available for this product.</p>';
+      }
+    });
+
+
+
+    closeBtn.onclick = function() {
+      modal.style.display = 'none';
+    }
+
+    window.onclick = function(event) {
+      if (event.target == modal) {
+        modal.style.display = 'none';
+      }
+    }
+  });
+</script>
+
+{% schema %}
+{
+  "name": "Size Chart Button",
+  "target": "section",
+  "settings": [
+    {
+      "type": "text",
+      "id": "button_text",
+      "label": "Button Text",
+      "default": "Size Guide"
+    }
+  ]
+}
+{% endschema %}
